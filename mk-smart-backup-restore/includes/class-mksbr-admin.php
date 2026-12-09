@@ -36,19 +36,25 @@ class MKSBR_Admin {
 
 		add_action( 'admin_menu', array( $this, 'register_menu' ) );
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_assets' ) );
+		add_action( 'admin_head', array( $this, 'menu_icon_styles' ) );
 		add_action( 'admin_notices', array( $this, 'render_notices' ) );
 		add_action( 'admin_post_mksbr_save_settings', array( $this, 'save_settings' ) );
 		add_filter( 'plugin_action_links_' . MKSBR_PLUGIN_BASENAME, array( $this, 'plugin_action_links' ) );
 	}
 
 	public function register_menu() {
+		$svg_path  = MKSBR_PLUGIN_DIR . 'admin/img/mksbr-menu-icon.svg';
+		$menu_icon = is_readable( $svg_path )
+			? 'data:image/svg+xml;base64,' . base64_encode( (string) file_get_contents( $svg_path ) )
+			: 'dashicons-database-backup';
+
 		add_menu_page(
 			__( 'MK Smart Backup', 'mk-smart-backup-restore' ),
 			__( 'MK Backup', 'mk-smart-backup-restore' ),
 			'manage_options',
 			self::PAGE_DASHBOARD,
 			array( $this, 'render_dashboard' ),
-			'dashicons-database-backup',
+			$menu_icon,
 			76
 		);
 
@@ -94,6 +100,28 @@ class MKSBR_Admin {
 				),
 			)
 		);
+	}
+
+	/**
+	 * Admin-menu icon states: brighten the custom SVG on hover and on the
+	 * current page, matching native dashicon behavior.
+	 */
+	public function menu_icon_styles() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			return;
+		}
+		?>
+		<style type="text/css">
+			#adminmenu .toplevel_page_mk-smart-backup .wp-menu-image img {
+				opacity: 1;
+			}
+			#adminmenu .toplevel_page_mk-smart-backup:hover .wp-menu-image img,
+			#adminmenu .toplevel_page_mk-smart-backup.current .wp-menu-image img,
+			#adminmenu .toplevel_page_mk-smart-backup.wp-has-current-submenu .wp-menu-image img {
+				filter: brightness(0) invert(1);
+			}
+		</style>
+		<?php
 	}
 
 	public function plugin_action_links( $links ) {
