@@ -36,7 +36,7 @@ class MKSBR_Zip_Manager {
 
 		if ( class_exists( 'ZipArchive' ) ) {
 			$cached = 'ziparchive';
-		} elseif ( $this->cli_available( 'zip' ) && $this->cli_available( 'unzip' ) ) {
+		} elseif ( $this->cli_available( 'zip', '/\bZip\s+\d/i' ) && $this->cli_available( 'unzip', '/\bUnZip\s+\d/i' ) ) {
 			$cached = 'cli';
 		} elseif ( $this->pclzip_available() ) {
 			$cached = 'pclzip';
@@ -57,18 +57,24 @@ class MKSBR_Zip_Manager {
 	}
 
 	/**
-	 * Whether a command-line binary can be executed.
+	 * Whether a command-line binary exists and actually runs.
 	 *
-	 * @param string $bin Binary name (zip, unzip).
+	 * The output must match a version banner (e.g. "Zip 3.0", "UnZip 6.00").
+	 * A naive "contains the word zip" check is not enough: on Windows the
+	 * error text "'zip' is not recognized..." would match.
+	 *
+	 * @param string $bin    Binary name (zip, unzip).
+	 * @param string $banner Regex matching the tool's version banner.
 	 * @return bool
 	 */
-	private function cli_available( $bin ) {
+	private function cli_available( $bin, $banner ) {
 		static $cache = array();
-		if ( isset( $cache[ $bin ] ) ) {
-			return $cache[ $bin ];
+		$key = $bin . '|' . $banner;
+		if ( isset( $cache[ $key ] ) ) {
+			return $cache[ $key ];
 		}
 
-		$cache[ $bin ] = false;
+		$cache[ $key ] = false;
 
 		if ( ! function_exists( 'proc_open' ) ) {
 			return false;
@@ -89,10 +95,10 @@ class MKSBR_Zip_Manager {
 			fclose( $pipes[1] );
 			fclose( $pipes[2] );
 			proc_close( $proc );
-			$cache[ $bin ] = false !== strpos( (string) $out, 'zip' );
+			$cache[ $key ] = (bool) preg_match( $banner, (string) $out );
 		}
 
-		return $cache[ $bin ];
+		return $cache[ $key ];
 	}
 
 	/**
@@ -306,13 +312,16 @@ class MKSBR_Zip_Manager {
 			call_user_func( $progress, 0.1, __( 'Archiving files (PclZip engine)...', 'mk-smart-backup-restore' ) );
 		}
 
-		$zip = new PclZip( $zip_path );
-		$paths = array();
+		// Normalize separators (Windows paths mix \ and /) so PclZip's
+		// remove-path stripping and stored entry names are consistent.
+		$zip       = new PclZip( wp_normalize_path( $zip_path ) );
+		$site_root = wp_normalize_path( untrailingslashit( ABSPATH ) );
+		$paths     = array();
 		foreach ( $files as $file ) {
-			$paths[] = $file['path'];
+			$paths[] = wp_normalize_path( $file['path'] );
 		}
 
-		$result = $zip->create( $paths, PCLZIP_OPT_REMOVE_PATH, untrailingslashit( ABSPATH ) );
+		$result = $zip->create( $paths, PCLZIP_OPT_REMOVE_PATH, $site_root );
 		if ( 0 === $result ) {
 			return new WP_Error( 'mksbr_zip', sprintf( 'PclZip archiving failed: %s', $zip->errorInfo( true ) ) );
 		}
@@ -445,7 +454,7 @@ class MKSBR_Zip_Manager {
 	private function verify_pclzip( $zip_path, $require_db ) {
 		require_once ABSPATH . 'wp-admin/includes/class-pclzip.php';
 
-		$zip  = new PclZip( $zip_path );
+		$zip  = new PclZip( wp_normalize_path( $zip_path ) );
 		$list = $zip->listContent();
 		if ( 0 === $list || ! is_array( $list ) ) {
 			return new WP_Error( 'mksbr_verify', sprintf( 'Archive is corrupt or unreadable: %s', $zip->errorInfo( true ) ) );
@@ -630,7 +639,7 @@ class MKSBR_Zip_Manager {
 	private function extract_pclzip( $zip_path, $progress ) {
 		require_once ABSPATH . 'wp-admin/includes/class-pclzip.php';
 
-		$zip  = new PclZip( $zip_path );
+		$zip  = new PclZip( wp_normalize_path( $zip_path ) );
 		$list = $zip->listContent();
 		if ( 0 === $list || ! is_array( $list ) ) {
 			return new WP_Error( 'mksbr_restore', sprintf( 'Could not open the backup archive: %s', $zip->errorInfo( true ) ) );
@@ -664,7 +673,7 @@ class MKSBR_Zip_Manager {
 
 		$result = $zip->extract(
 			PCLZIP_OPT_PATH,
-			untrailingslashit( ABSPATH ),
+			wp_normalize_path( untrailingslashit( ABSPATH ) ),
 			PCLZIP_OPT_BY_NAME,
 			$names
 		);
@@ -709,8 +718,8 @@ class MKSBR_Zip_Manager {
 
 			case 'pclzip':
 				require_once ABSPATH . 'wp-admin/includes/class-pclzip.php';
-				$zip  = new PclZip( $zip_path );
-				$rows = $zip->extract( PCLZIP_OPT_PATH, $dest, PCLZIP_OPT_BY_NAME, array( 'database.sql' ) );
+				$zip  = new PclZip( wp_normalize_path( $zip_path ) );
+				$rows = $zip->extract( PCLZIP_OPT_PATH, wp_normalize_path( $dest ), PCLZIP_OPT_BY_NAME, array( 'database.sql' ) );
 				$ok   = 0 !== $rows && is_array( $rows );
 				break;
 
