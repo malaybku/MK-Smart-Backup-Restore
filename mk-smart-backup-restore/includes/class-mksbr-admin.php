@@ -219,6 +219,20 @@ class MKSBR_Admin {
 				<div class="notice notice-warning"><p><?php esc_html_e( 'WP-Cron maintenance is not scheduled. Deactivate and reactivate the plugin to repair scheduling.', 'mk-smart-backup-restore' ); ?></p></div>
 			<?php endif; ?>
 
+			<?php $zip_driver = ( new MKSBR_Zip_Manager() )->available_driver(); ?>
+			<?php if ( 'ziparchive' === $zip_driver ) : ?>
+				<p class="mksbr-muted"><?php esc_html_e( 'ZIP engine: PHP ZipArchive (best performance).', 'mk-smart-backup-restore' ); ?></p>
+			<?php elseif ( 'cli' === $zip_driver ) : ?>
+				<p class="mksbr-muted"><?php esc_html_e( 'ZIP engine: zip/unzip command-line tools (PHP zip extension not installed). For best performance, ask your host to enable the PHP "zip" extension.', 'mk-smart-backup-restore' ); ?></p>
+			<?php elseif ( 'pclzip' === $zip_driver ) : ?>
+				<p class="mksbr-muted"><?php esc_html_e( 'ZIP engine: PclZip fallback (slower; the PHP "zip" extension and zip/unzip commands are not available). Backups work, but installing the PHP "zip" extension is recommended.', 'mk-smart-backup-restore' ); ?></p>
+			<?php else : ?>
+				<div class="notice notice-error"><p>
+					<strong><?php esc_html_e( 'Backups cannot run:', 'mk-smart-backup-restore' ); ?></strong>
+					<?php esc_html_e( 'no ZIP engine is available on this server. Enable the PHP "zip" extension (ZipArchive) in your hosting PHP settings, or install the zip/unzip command-line tools, then retry.', 'mk-smart-backup-restore' ); ?>
+				</p></div>
+			<?php endif; ?>
+
 			<div class="mksbr-cards">
 				<?php foreach ( $cards as $card ) : ?>
 					<div class="mksbr-card postbox">

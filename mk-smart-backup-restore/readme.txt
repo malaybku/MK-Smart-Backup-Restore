@@ -47,7 +47,12 @@ The latest 3 successful backups by default (configurable 1–10). Older sets are
 
 The plugin only ever reads and writes inside the backup folder it creates, and only deletes files named `mk-backup-*.zip`. It never lists or deletes anything else in your Drive.
 
+= My server says the PHP ZipArchive extension is missing =
+
+Enable the PHP "zip" extension in your hosting PHP settings. If you cannot, the plugin automatically falls back to the zip/unzip command-line tools or to PclZip (bundled with WordPress). The dashboard shows which ZIP engine is active.
+
 == Changelog ==
 
 = 1.0.0 =
 * Initial release: automatic daily backups, local + Google Drive storage, rolling 3-day retention, full restore engine with emergency snapshots, admin dashboard.
+* ZIP engine fallbacks: works with ZipArchive, zip/unzip command-line tools, or PclZip.

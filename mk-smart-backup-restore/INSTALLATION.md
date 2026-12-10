@@ -97,7 +97,8 @@ Deactivating the plugin clears its cron events and releases locks. Deleting it (
 | Symptom | Fix |
 | --- | --- |
 | "A backup is already running" | Wait; locks auto-expire after 90 minutes. Deactivate/reactivate the plugin to release immediately. |
-| Backup fails creating the archive | Ensure the PHP `zip` extension is loaded and the uploads volume has free space (need roughly 2× the archive size). |
+| "PHP ZipArchive extension is required" / no ZIP engine | Best fix: enable the PHP `zip` extension in your hosting PHP settings (cPanel: Select PHP Version → Extensions → tick `zip`; Ubuntu/Debian: `sudo apt install php-zip && sudo systemctl reload apache2` or `php8.x-fpm`). The plugin also works without it if the `zip`/`unzip` command-line tools exist, or via the bundled PclZip fallback (slower). The dashboard shows which ZIP engine is active. |
+| Backup fails creating the archive | Ensure a ZIP engine is available (see above) and the uploads volume has free space (need roughly 2× the archive size). |
 | Backups never run | Check **Tools → Site Health → Scheduled events**; verify WP-Cron works (see the cron tip above). |
 | Google Drive connect fails | Re-check the redirect URI in Google Cloud (must match exactly), and that the OAuth consent screen includes your account. |
 | Drive upload fails on huge files | Chunked resumable uploads handle large files; a persistent failure usually means the PHP `WP_HTTP` timeout is very low or a security plugin blocks outbound PUT requests. |

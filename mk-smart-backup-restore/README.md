@@ -1,7 +1,7 @@
 # MK Smart Backup & Restore
 
 **Author:** Malay Karmakar · **Brand:** MK Technology · **Version:** 1.0.0
-**Requires:** WordPress 5.8+, PHP 7.4+ (with the `zip`/ZipArchive extension)
+**Requires:** WordPress 5.8+, PHP 7.4+. ZIP handling uses the PHP `zip` extension when present, and falls back to the `zip`/`unzip` command-line tools or PclZip otherwise.
 
 A lightweight, secure WordPress plugin that automatically backs up your **entire website — all files and the complete database — every day**, stores it on **Local Storage and/or Google Drive**, keeps the **latest 3 backups**, and lets you **restore** any of them in one click with full integrity verification and an emergency snapshot.
 
