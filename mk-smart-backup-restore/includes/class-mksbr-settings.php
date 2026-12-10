@@ -70,38 +70,58 @@ class MKSBR_Settings {
 	}
 
 	/**
-	 * Sanitize and persist a settings array from the settings form.
+	 * Sanitize and persist a settings array from a settings form.
+	 *
+	 * Forms post a `mksbr_section` field so only the keys belonging to the
+	 * submitted section are written; every other key keeps its current value.
+	 * Sections: 'auto' (dashboard schedule), 'main' (settings: automatic +
+	 * storage), 'notify', 'gdrive' (credentials only, no-op here), 'all'
+	 * (legacy full save when no section is posted).
 	 *
 	 * @param array $raw Raw POST input.
 	 * @return array Sanitized settings.
 	 */
 	public function save( array $raw ) {
 		$defaults = $this->defaults();
+		$section  = isset( $raw['mksbr_section'] ) ? sanitize_key( $raw['mksbr_section'] ) : 'all';
 
-		$sanitized                 = $this->settings;
-		$sanitized['auto_enabled'] = ! empty( $raw['auto_enabled'] );
-
-		$time = isset( $raw['backup_time'] ) ? sanitize_text_field( $raw['backup_time'] ) : '02:00';
-		if ( preg_match( '/^([01]?\d|2[0-3]):([0-5]\d)$/', $time ) ) {
-			$sanitized['backup_time'] = sprintf( '%02d:%02d', (int) substr( $time, 0, strpos( $time, ':' ) ), (int) substr( $time, strpos( $time, ':' ) + 1 ) );
-		} else {
-			$sanitized['backup_time'] = $defaults['backup_time'];
+		if ( 'gdrive' === $section ) {
+			return $this->settings;
 		}
 
-		$sanitized['local_enabled']  = ! empty( $raw['local_enabled'] );
-		$sanitized['gdrive_enabled'] = ! empty( $raw['gdrive_enabled'] );
+		$sanitized = $this->settings;
 
-		$folder = isset( $raw['gdrive_folder'] ) ? sanitize_text_field( $raw['gdrive_folder'] ) : '';
-		$sanitized['gdrive_folder'] = $folder ? $folder : $defaults['gdrive_folder'];
+		if ( 'all' === $section || 'auto' === $section || 'main' === $section ) {
+			$sanitized['auto_enabled'] = ! empty( $raw['auto_enabled'] );
 
-		$retention = isset( $raw['retention'] ) ? absint( $raw['retention'] ) : 3;
-		$sanitized['retention'] = min( 10, max( 1, $retention ? $retention : 3 ) );
+			$time = isset( $raw['backup_time'] ) ? sanitize_text_field( $raw['backup_time'] ) : '02:00';
+			if ( preg_match( '/^([01]?\d|2[0-3]):([0-5]\d)$/', $time ) ) {
+				$sanitized['backup_time'] = sprintf( '%02d:%02d', (int) substr( $time, 0, strpos( $time, ':' ) ), (int) substr( $time, strpos( $time, ':' ) + 1 ) );
+			} else {
+				$sanitized['backup_time'] = $defaults['backup_time'];
+			}
+		}
 
-		$sanitized['notify_success'] = ! empty( $raw['notify_success'] );
-		$sanitized['notify_failure'] = ! empty( $raw['notify_failure'] );
+		if ( 'all' === $section || 'main' === $section || 'storage' === $section ) {
+			$sanitized['local_enabled']  = ! empty( $raw['local_enabled'] );
+			$sanitized['gdrive_enabled'] = ! empty( $raw['gdrive_enabled'] );
 
-		$email = isset( $raw['notify_email'] ) ? sanitize_email( $raw['notify_email'] ) : '';
-		$sanitized['notify_email'] = $email && is_email( $email ) ? $email : get_option( 'admin_email' );
+			$folder = isset( $raw['gdrive_folder'] ) ? sanitize_text_field( $raw['gdrive_folder'] ) : '';
+			$sanitized['gdrive_folder'] = $folder ? $folder : $defaults['gdrive_folder'];
+		}
+
+		if ( 'all' === $section || 'main' === $section ) {
+			$retention = isset( $raw['retention'] ) ? absint( $raw['retention'] ) : 3;
+			$sanitized['retention'] = min( 10, max( 1, $retention ? $retention : 3 ) );
+		}
+
+		if ( 'all' === $section || 'notify' === $section ) {
+			$sanitized['notify_success'] = ! empty( $raw['notify_success'] );
+			$sanitized['notify_failure'] = ! empty( $raw['notify_failure'] );
+
+			$email = isset( $raw['notify_email'] ) ? sanitize_email( $raw['notify_email'] ) : '';
+			$sanitized['notify_email'] = $email && is_email( $email ) ? $email : get_option( 'admin_email' );
+		}
 
 		update_option( self::OPTION, $sanitized, false );
 		$this->settings = $sanitized;

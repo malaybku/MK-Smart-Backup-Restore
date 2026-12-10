@@ -273,6 +273,7 @@ class MKSBR_Admin {
 						<h2 class="mksbr-box-title"><?php esc_html_e( 'Automatic Daily Backup', 'mk-smart-backup-restore' ); ?></h2>
 						<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
 							<input type="hidden" name="action" value="mksbr_save_settings">
+							<input type="hidden" name="mksbr_section" value="auto">
 							<input type="hidden" name="redirect" value="<?php echo esc_url( admin_url( 'admin.php?page=' . self::PAGE_DASHBOARD ) ); ?>">
 							<?php wp_nonce_field( 'mksbr_settings' ); ?>
 							<table class="form-table mksbr-compact" role="presentation">
@@ -504,6 +505,7 @@ class MKSBR_Admin {
 
 			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
 				<input type="hidden" name="action" value="mksbr_save_settings">
+				<input type="hidden" name="mksbr_section" value="main">
 				<input type="hidden" name="redirect" value="<?php echo esc_url( admin_url( 'admin.php?page=' . self::PAGE_SETTINGS ) ); ?>">
 				<?php wp_nonce_field( 'mksbr_settings' ); ?>
 
@@ -576,6 +578,7 @@ class MKSBR_Admin {
 			</p>
 			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
 				<input type="hidden" name="action" value="mksbr_save_settings">
+				<input type="hidden" name="mksbr_section" value="gdrive">
 				<input type="hidden" name="redirect" value="<?php echo esc_url( admin_url( 'admin.php?page=' . self::PAGE_SETTINGS ) ); ?>">
 				<?php wp_nonce_field( 'mksbr_settings' ); ?>
 				<table class="form-table" role="presentation">
@@ -617,6 +620,7 @@ class MKSBR_Admin {
 			<h2 class="title"><?php esc_html_e( 'Notifications', 'mk-smart-backup-restore' ); ?></h2>
 			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
 				<input type="hidden" name="action" value="mksbr_save_settings">
+				<input type="hidden" name="mksbr_section" value="notify">
 				<input type="hidden" name="redirect" value="<?php echo esc_url( admin_url( 'admin.php?page=' . self::PAGE_SETTINGS ) ); ?>">
 				<?php wp_nonce_field( 'mksbr_settings' ); ?>
 				<table class="form-table" role="presentation">
