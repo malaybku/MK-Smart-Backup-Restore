@@ -23,6 +23,13 @@ class MKSBR_Database_Engine {
 	 */
 	private $batch_rows = 50;
 
+	/**
+	 * Abort exports when free disk space drops below this (100 MB).
+	 *
+	 * @var int
+	 */
+	const MIN_FREE_BYTES = 104857600;
+
 	public function __construct() {
 		global $wpdb;
 		$this->wpdb = $wpdb;
@@ -55,7 +62,10 @@ class MKSBR_Database_Engine {
 		$header .= "SET NAMES " . $this->wpdb->charset . ";\n";
 		$header .= "SET FOREIGN_KEY_CHECKS = 0;\n";
 		$header .= "SET SQL_MODE = 'NO_AUTO_VALUE_ON_ZERO';\n";
-		fwrite( $handle, $header );
+		if ( ! $this->write_stream( $handle, $header ) ) {
+			fclose( $handle );
+			return new WP_Error( 'mksbr_db_file', __( 'Could not write the database dump (disk full?).', 'mk-smart-backup-restore' ) );
+		}
 
 		$tables = $this->wpdb->get_col( $this->wpdb->prepare( 'SHOW TABLES LIKE %s', $this->wpdb->esc_like( $table_prefix ) . '%' ) );
 		$all    = $this->wpdb->get_col( 'SHOW TABLES' );
@@ -71,15 +81,32 @@ class MKSBR_Database_Engine {
 		$index        = 0;
 
 		foreach ( $tables as $table ) {
-			$this->write_table( $handle, $table, $total_rows );
+			$result = $this->write_table( $handle, $table, $total_rows );
+			if ( is_wp_error( $result ) ) {
+				fclose( $handle );
+				return $result;
+			}
 			$index++;
 			if ( is_callable( $progress ) ) {
 				call_user_func( $progress, $total_tables ? $index / $total_tables : 1, sprintf( 'Database table %1$d/%2$d: %3$s', $index, $total_tables, $table ) );
 			}
 			MKSBR_Utils::heartbeat_lock();
+
+			$space = $this->free_bytes( dirname( $file ) );
+			if ( null !== $space && $space < self::MIN_FREE_BYTES ) {
+				fclose( $handle );
+				return new WP_Error( 'mksbr_disk_full', sprintf( 'Backup stopped: disk space is nearly full while exporting the database (%s free). Free up space and try again.', size_format( max( 0, $space ) ) ) );
+			}
+			if ( MKSBR_Utils::is_cancel_requested() ) {
+				fclose( $handle );
+				return new WP_Error( 'mksbr_cancelled', __( 'Backup cancelled by user.', 'mk-smart-backup-restore' ) );
+			}
 		}
 
-		fwrite( $handle, "SET FOREIGN_KEY_CHECKS = 1;\n" );
+		if ( ! $this->write_stream( $handle, "SET FOREIGN_KEY_CHECKS = 1;\n" ) ) {
+			fclose( $handle );
+			return new WP_Error( 'mksbr_db_file', __( 'Could not finish writing the database dump (disk full?).', 'mk-smart-backup-restore' ) );
+		}
 		fclose( $handle );
 
 		return array(
@@ -100,15 +127,18 @@ class MKSBR_Database_Engine {
 	private function write_table( $handle, $table, &$total_rows = 0 ) {
 		$safe_table = $this->quote_identifier( $table );
 
-		fwrite( $handle, "\n-- Table: {$table}\n" );
-		fwrite( $handle, "DROP TABLE IF EXISTS {$safe_table};\n" );
+		if ( ! $this->write_stream( $handle, "\n-- Table: {$table}\nDROP TABLE IF EXISTS {$safe_table};\n" ) ) {
+			return new WP_Error( 'mksbr_db_file', __( 'Could not write the database dump (disk full?).', 'mk-smart-backup-restore' ) );
+		}
 
 		$create = $this->wpdb->get_row( "SHOW CREATE TABLE {$safe_table}", ARRAY_N );
 		if ( ! $create || empty( $create[1] ) ) {
-			fwrite( $handle, "-- Could not read structure for {$table}\n" );
-			return;
+			$this->write_stream( $handle, "-- Could not read structure for {$table}\n" );
+			return true;
 		}
-		fwrite( $handle, $create[1] . ";\n" );
+		if ( ! $this->write_stream( $handle, $create[1] . ";\n" ) ) {
+			return new WP_Error( 'mksbr_db_file', __( 'Could not write the database dump (disk full?).', 'mk-smart-backup-restore' ) );
+		}
 
 		$columns  = $this->wpdb->get_results( "SHOW COLUMNS FROM {$safe_table}", ARRAY_A );
 		$col_list = array();
@@ -120,23 +150,37 @@ class MKSBR_Database_Engine {
 			}
 		}
 
-		$batch = array();
-		$last_id = 0;
-		$offset  = 0;
-		$has_id  = false;
+		// Find the real auto-increment column. WordPress core tables use "ID" (uppercase),
+		// so never assume the key column is literally "id".
+		$auto_col = '';
 		foreach ( $columns as $column ) {
 			if ( 'auto_increment' === $column['Extra'] ) {
-				$has_id = true;
+				$auto_col = (string) $column['Field'];
 				break;
 			}
 		}
 
+		$batch      = array();
+		$last_key   = null;
+		$offset     = 0;
+		$use_offset = ( '' === $auto_col );
+		$last_page  = '';
+
 		while ( true ) {
-			if ( $has_id ) {
-				$rows = $this->wpdb->get_results(
-					$this->wpdb->prepare( "SELECT * FROM {$safe_table} WHERE id > %d ORDER BY id ASC LIMIT 500", $last_id ),
-					ARRAY_A
-				);
+			if ( MKSBR_Utils::is_cancel_requested() ) {
+				return new WP_Error( 'mksbr_cancelled', __( 'Backup cancelled by user.', 'mk-smart-backup-restore' ) );
+			}
+
+			if ( ! $use_offset ) {
+				$key_col = $this->quote_identifier( $auto_col );
+				if ( null === $last_key ) {
+					$rows = $this->wpdb->get_results( "SELECT * FROM {$safe_table} ORDER BY {$key_col} ASC LIMIT 500", ARRAY_A );
+				} else {
+					$rows = $this->wpdb->get_results(
+						$this->wpdb->prepare( "SELECT * FROM {$safe_table} WHERE {$key_col} > %s ORDER BY {$key_col} ASC LIMIT 500", (string) $last_key ),
+						ARRAY_A
+					);
+				}
 			} else {
 				$rows = $this->wpdb->get_results(
 					$this->wpdb->prepare( "SELECT * FROM {$safe_table} LIMIT %d OFFSET %d", 500, $offset ),
@@ -148,12 +192,24 @@ class MKSBR_Database_Engine {
 				break;
 			}
 
+			// Safety net against servers that ignore OFFSET/keyset bounds and keep
+			// returning the same page: stop instead of looping (and writing) forever.
+			$page_hash = md5( serialize( $rows ) );
+			if ( $page_hash === $last_page ) {
+				if ( ! $use_offset ) {
+					// Keyset page did not advance: fall back to offset pagination.
+					$use_offset = true;
+					$last_page  = '';
+					continue;
+				}
+				// Identical offset page twice in a row: pagination is not working.
+				break;
+			}
+			$last_page = $page_hash;
+
 			$offset += count( $rows );
 
 			foreach ( $rows as $row ) {
-				if ( isset( $row['id'] ) ) {
-					$last_id = (int) $row['id'];
-				}
 				$values = array();
 				foreach ( $row as $field => $value ) {
 					if ( null === $value ) {
@@ -168,10 +224,26 @@ class MKSBR_Database_Engine {
 				$total_rows++;
 
 				if ( count( $batch ) >= $this->batch_rows ) {
-					$this->flush_batch( $handle, $safe_table, $col_list, $batch );
+					if ( ! $this->flush_batch( $handle, $safe_table, $col_list, $batch ) ) {
+						return new WP_Error( 'mksbr_db_file', __( 'Could not write the database dump (disk full?).', 'mk-smart-backup-restore' ) );
+					}
 					$batch = array();
 				}
 			}
+
+			if ( ! $use_offset ) {
+				// Rows are ordered by the key, so the last row holds the highest key.
+				$new_key = $rows[ count( $rows ) - 1 ][ $auto_col ];
+				if ( (string) $new_key === (string) $last_key ) {
+					// The key did not advance (unexpected server behavior): fall back to
+					// offset pagination instead of looping forever.
+					$use_offset = true;
+				} else {
+					$last_key = $new_key;
+				}
+			}
+
+			MKSBR_Utils::heartbeat_lock();
 
 			if ( count( $rows ) < 500 ) {
 				break;
@@ -179,13 +251,48 @@ class MKSBR_Database_Engine {
 		}
 
 		if ( ! empty( $batch ) ) {
-			$this->flush_batch( $handle, $safe_table, $col_list, $batch );
+			if ( ! $this->flush_batch( $handle, $safe_table, $col_list, $batch ) ) {
+				return new WP_Error( 'mksbr_db_file', __( 'Could not write the database dump (disk full?).', 'mk-smart-backup-restore' ) );
+			}
 		}
+
+		return true;
+	}
+
+	/**
+	 * Write to the stream, detecting failures (e.g. disk full).
+	 *
+	 * @param resource $handle File handle.
+	 * @param string   $data   Data.
+	 * @return bool
+	 */
+	private function write_stream( $handle, $data ) {
+		if ( '' === $data ) {
+			return true;
+		}
+		$written = @fwrite( $handle, $data );
+		return false !== $written && strlen( $data ) === $written;
+	}
+
+	/**
+	 * Free disk space of a directory in bytes, null when unknown.
+	 *
+	 * @param string $dir Directory.
+	 * @return int|null
+	 */
+	private function free_bytes( $dir ) {
+		if ( function_exists( 'disk_free_space' ) && is_dir( $dir ) ) {
+			$free = @disk_free_space( $dir );
+			return false === $free ? null : (int) $free;
+		}
+		return null;
 	}
 
 	private function flush_batch( $handle, $safe_table, $col_list, array $batch ) {
-		fwrite( $handle, 'INSERT INTO ' . $safe_table . ' (' . implode( ', ', $col_list ) . ") VALUES\n" );
-		fwrite( $handle, implode( ",\n", $batch ) . ";\n" );
+		if ( ! $this->write_stream( $handle, 'INSERT INTO ' . $safe_table . ' (' . implode( ', ', $col_list ) . ") VALUES\n" ) ) {
+			return false;
+		}
+		return $this->write_stream( $handle, implode( ",\n", $batch ) . ";\n" );
 	}
 
 	/**

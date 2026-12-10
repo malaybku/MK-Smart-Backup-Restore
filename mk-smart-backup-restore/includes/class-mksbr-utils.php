@@ -15,6 +15,7 @@ class MKSBR_Utils {
 	const OPTION_PROGRESS = 'mksbr_progress';
 	const OPTION_LOCK     = 'mksbr_lock';
 	const OPTION_EVENTS   = 'mksbr_events';
+	const OPTION_CANCEL   = 'mksbr_cancel';
 	const TRANSIENT_NOTICES = 'mksbr_notices';
 
 	/**
@@ -284,6 +285,21 @@ class MKSBR_Utils {
 
 	public static function release_lock() {
 		delete_option( self::OPTION_LOCK );
+	}
+
+	/**
+	 * Request the running backup/restore to stop at the next checkpoint.
+	 */
+	public static function request_cancel() {
+		update_option( self::OPTION_CANCEL, array( 'time' => time() ), false );
+	}
+
+	public static function clear_cancel() {
+		delete_option( self::OPTION_CANCEL );
+	}
+
+	public static function is_cancel_requested() {
+		return (bool) get_option( self::OPTION_CANCEL, false );
 	}
 
 	public static function is_locked() {

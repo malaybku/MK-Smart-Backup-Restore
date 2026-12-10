@@ -241,6 +241,10 @@ class MKSBR_Admin {
 								<span class="dashicons dashicons-database-export"></span>
 								<?php esc_html_e( 'Backup Now', 'mk-smart-backup-restore' ); ?>
 							</button>
+							<button type="button" id="mksbr-cancel-backup" class="button mksbr-cancel <?php echo MKSBR_Utils::is_locked() ? '' : 'hidden'; ?>">
+								<span class="dashicons dashicons-no"></span>
+								<?php esc_html_e( 'Cancel Backup', 'mk-smart-backup-restore' ); ?>
+							</button>
 							<span id="mksbr-backup-state" class="mksbr-state <?php echo MKSBR_Utils::is_locked() ? 'is-running' : ''; ?>">
 								<?php echo esc_html( MKSBR_Utils::is_locked() ? __( 'Backup in progress...', 'mk-smart-backup-restore' ) : '' ); ?>
 							</span>

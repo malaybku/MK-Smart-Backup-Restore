@@ -43,6 +43,11 @@ class MKSBR_Zip_Manager {
 		$done = 0;
 		foreach ( $files as $file ) {
 			$local = $file['rel'];
+			if ( 0 === $done % 2000 && MKSBR_Utils::is_cancel_requested() ) {
+				$zip->close();
+				@unlink( $zip_path );
+				return new WP_Error( 'mksbr_cancelled', __( 'Backup cancelled by user.', 'mk-smart-backup-restore' ) );
+			}
 			if ( ! $zip->addFile( $file['path'], $local ) ) {
 				$zip->close();
 				return new WP_Error( 'mksbr_zip', sprintf( 'Failed adding "%s" to the archive.', $file['rel'] ) );

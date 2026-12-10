@@ -62,6 +62,17 @@ class MKSBR_Backup_Manager {
 		$this->local()->ensure_directory();
 		@set_time_limit( 0 );
 		@ignore_user_abort( false );
+		MKSBR_Utils::clear_cancel();
+
+		// Pre-flight: refuse to start when disk space is critically low.
+		$free = $this->local()->free_space();
+		if ( null !== $free && $free < 104857600 ) {
+			MKSBR_Utils::release_lock();
+			return new WP_Error( 'mksbr_disk_full', sprintf( 'Backup cannot start: only %s of disk space is free. At least 100 MB is required; free up space and try again.', size_format( max( 0, $free ) ) ) );
+		}
+
+		// Clean stale temp working directories from earlier interrupted runs.
+		$this->clean_stale_tmp();
 
 		$backup_id  = MKSBR_Utils::backup_id();
 		$base       = MKSBR_Utils::archive_base();
@@ -109,20 +120,28 @@ class MKSBR_Backup_Manager {
 		}
 
 		if ( is_wp_error( $result ) ) {
-			$record['status']  = 'failed';
-			$record['message'] = $result->get_error_message();
+			$cancelled = 'mksbr_cancelled' === $result->get_error_code();
+
+			$record['status']   = $cancelled ? 'cancelled' : 'failed';
+			$record['message']  = $result->get_error_message();
 			$record['finished'] = time();
 			MKSBR_Utils::save_history( $record );
 			MKSBR_Utils::set_progress(
 				array(
 					'running' => false,
-					'step'    => 'failed',
+					'step'    => $cancelled ? 'cancelled' : 'failed',
 					'percent' => 100,
-					'message' => sprintf( 'Backup failed: %s', $result->get_error_message() ),
+					'message' => $cancelled ? __( 'Backup cancelled.', 'mk-smart-backup-restore' ) : sprintf( 'Backup failed: %s', $result->get_error_message() ),
 				)
 			);
 			MKSBR_Utils::release_lock();
-			$this->notify_failure( $result->get_error_message(), $trigger );
+			MKSBR_Utils::clear_cancel();
+
+			if ( $cancelled ) {
+				MKSBR_Utils::notify( 'info', __( 'Backup cancelled by user. Existing backups were kept and no partial files remain.', 'mk-smart-backup-restore' ) );
+			} else {
+				$this->notify_failure( $result->get_error_message(), $trigger );
+			}
 
 			if ( is_dir( $tmp_dir ) ) {
 				MKSBR_Utils::rrmdir( $tmp_dir );
@@ -155,6 +174,7 @@ class MKSBR_Backup_Manager {
 			)
 		);
 		MKSBR_Utils::release_lock();
+		MKSBR_Utils::clear_cancel();
 
 		if ( is_dir( $tmp_dir ) ) {
 			MKSBR_Utils::rrmdir( $tmp_dir );
@@ -333,6 +353,25 @@ class MKSBR_Backup_Manager {
 			return new WP_Error( 'mksbr_delete', implode( ' ', $errors ) );
 		}
 		return true;
+	}
+
+	/**
+	 * Remove leftover temp working directories from interrupted runs.
+	 * Restore downloads are kept (they may be in use); everything else goes.
+	 */
+	private function clean_stale_tmp() {
+		$fs  = MKSBR_Utils::fs();
+		$tmp = MKSBR_Utils::tmp_dir();
+		if ( ! $fs || ! $fs->is_dir( $tmp ) ) {
+			return;
+		}
+
+		foreach ( (array) $fs->dirlist( $tmp, false ) as $entry ) {
+			if ( 'd' !== $entry['type'] || 0 === strpos( (string) $entry['name'], 'restore-' ) ) {
+				continue;
+			}
+			MKSBR_Utils::rrmdir( wp_normalize_path( $tmp . '/' . $entry['name'] ) );
+		}
 	}
 
 	private function notify_success( array $record, $trigger ) {

@@ -34,6 +34,7 @@ class MKSBR_AJAX {
 		$this->scheduler = $scheduler;
 
 		add_action( 'wp_ajax_mksbr_run_backup', array( $this, 'run_backup' ) );
+		add_action( 'wp_ajax_mksbr_cancel_backup', array( $this, 'cancel_backup' ) );
 		add_action( 'wp_ajax_mksbr_backup_status', array( $this, 'backup_status' ) );
 		add_action( 'wp_ajax_mksbr_delete_backup', array( $this, 'delete_backup' ) );
 		add_action( 'wp_ajax_mksbr_restore', array( $this, 'restore' ) );
@@ -75,6 +76,25 @@ class MKSBR_AJAX {
 				'record'  => $this->format_record( $result ),
 			)
 		);
+	}
+
+	/**
+	 * Request the running backup to stop at the next checkpoint.
+	 */
+	public function cancel_backup() {
+		$this->verify( 'mksbr_admin' );
+
+		if ( ! MKSBR_Utils::is_locked() ) {
+			// Nothing running: make sure no stale lock or cancel flag remains.
+			MKSBR_Utils::release_lock();
+			MKSBR_Utils::clear_cancel();
+			wp_send_json_success( array( 'message' => __( 'No backup is running.', 'mk-smart-backup-restore' ) ) );
+		}
+
+		MKSBR_Utils::request_cancel();
+		MKSBR_Utils::notify( 'info', __( 'Backup cancellation requested; stopping at the next checkpoint.', 'mk-smart-backup-restore' ) );
+
+		wp_send_json_success( array( 'message' => __( 'Cancelling the backup...', 'mk-smart-backup-restore' ) ) );
 	}
 
 	/**

@@ -54,6 +54,10 @@ class MKSBR_File_Engine {
 			foreach ( $iter as $file ) {
 				$path = wp_normalize_path( $file->getPathname() );
 
+				if ( 0 === $count % 5000 && MKSBR_Utils::is_cancel_requested() ) {
+					return new WP_Error( 'mksbr_cancelled', __( 'Backup cancelled by user.', 'mk-smart-backup-restore' ) );
+				}
+
 				if ( MKSBR_Utils::in_backup_dir( $path ) || MKSBR_Utils::in_tmp_dir( $path ) ) {
 					continue;
 				}

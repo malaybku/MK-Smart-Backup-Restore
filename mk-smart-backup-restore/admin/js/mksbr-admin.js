@@ -24,10 +24,13 @@
 
 	function setRunning(running, label) {
 		var $button = $('#mksbr-backup-now');
+		var $cancel = $('#mksbr-cancel-backup');
 		var $state = $('#mksbr-backup-state');
 		$button.prop('disabled', running);
+		$cancel.toggleClass('hidden', !running);
+		$cancel.prop('disabled', false);
 		$state.toggleClass('is-running', running);
-		$state.text(running ? (label || mksbrI18n.running) : '');
+		$state.text(running ? (label || mksbrI18n()) : '');
 	}
 
 	function mksbrI18n() {
@@ -148,6 +151,20 @@
 			});
 
 			schedulePoll();
+		});
+
+		$('#mksbr-cancel-backup').on('click', function () {
+			var $button = $(this);
+			if (!window.confirm('Stop the running backup? Partial files are discarded and existing backups are kept.')) {
+				return;
+			}
+			$button.prop('disabled', true).text('Cancelling...');
+			$.post(data.ajaxUrl, {
+				action: 'mksbr_cancel_backup',
+				nonce: data.nonce
+			}).fail(function () {
+				$button.prop('disabled', false);
+			});
 		});
 
 		$(document).on('click', '.mksbr-delete', function () {
